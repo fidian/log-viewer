@@ -1,4 +1,4 @@
-/* global ansicolor, document, findJson, jq, localStorage, m, simpleQuery, WebSocket, window */
+/* global ansicolor, findJson, jq, m, simpleQuery */
 
 "use strict";
 
@@ -88,9 +88,7 @@ class Bridge {
 
     adjustBufferLines(lines) {
         for (const arr of this.files.values()) {
-            while (arr.length > lines) {
-                arr.shift();
-            }
+            arr.splice(0, Math.max(0, arr.length - lines));
         }
     }
 
@@ -109,7 +107,7 @@ class Bridge {
         this.webSocket.onmessage = (event) => {
             try {
                 this.receiveMessage(JSON.parse(event.data));
-            } catch (ignore) {
+            } catch {
                 console.debug(
                     "Invalid JSON payload from WebSocket:",
                     event.data
@@ -174,7 +172,6 @@ class Bridge {
 
     receiveMessageRemove(path) {
         this.files.delete(path);
-        this.watching.delete(path);
         this.rerender();
     }
 
@@ -197,11 +194,11 @@ class Bridge {
             event.jsonMatches = findJson(event.content);
         }
 
-        arr.push(...events);
-
-        while (arr.length > state.bufferLines) {
-            arr.shift();
+        for (const event of events) {
+            arr.push(event);
         }
+
+        this.adjustBufferLines(state.bufferLines);
 
         if (this.watching.has(path)) {
             this.rerender();
@@ -289,6 +286,7 @@ class ConfigPanel {
                 label: "Use advanced searches with wildcards and operators",
                 onclick: () => {
                     state.advancedSearches = !state.advancedSearches;
+                    filter.updateFilter();
 
                     return false;
                 }
@@ -477,11 +475,12 @@ class Filter {
                 returnPositions: true
             });
             this.matcher = (event) => {
-                event.highlightRanges = query(event.content);
+                const ranges = query(event.content);
+                event.highlightRanges = ranges || [];
 
-                return event.highlightRanges.length > 0;
+                return !!ranges;
             };
-        } catch (ignore) {
+        } catch {
             this.buildFailedMatcher();
         }
     }
@@ -505,10 +504,12 @@ class Filter {
     }
 
     buildJqMatcher() {
-        const jqString = this.text.substr(1).trim();
+        const jqString = this.text.substring(1).trim();
 
         if (!jqString) {
             this.matcher = (event) => {
+                delete event.highlightRanges;
+
                 return !event.jsonMatches;
             };
 
@@ -532,13 +533,13 @@ class Filter {
 
                 return matches.length > 0;
             };
-        } catch (ignore) {
+        } catch {
             this.buildFailedMatcher();
         }
     }
 
     buildRegexpMatcher() {
-        const patternText = this.text.substr(1, this.text.length - 2);
+        const patternText = this.text.slice(1, -1);
         const flags = state.caseInsensitiveSearch ? "gi" : "g";
 
         try {
@@ -548,7 +549,7 @@ class Filter {
 
                 return event.highlightRanges.length > 0;
             };
-        } catch (ignore) {
+        } catch {
             this.buildFailedMatcher();
         }
     }
@@ -570,28 +571,19 @@ class Filter {
                 matches.push([
                     obj.start,
                     obj.end,
-                    json.substr(1, json.length - 2)
+                    json.slice(1, -1)
                 ]);
             }
-        } catch (ignore) {
+        } catch {
             return;
         }
     }
 
     matchRegexp(needle, haystack) {
-        let result = needle.exec(haystack);
-        const matches = [];
-
-        while (result !== null) {
-            if (needle.lastIndex === result.index) {
-                return [];
-            }
-
-            matches.push([result.index, needle.lastIndex]);
-            result = needle.exec(haystack);
-        }
-
-        return matches;
+        return Array.from(haystack.matchAll(needle), (result) => [
+            result.index,
+            result.index + result[0].length
+        ]);
     }
 
     matchText(needle, haystack) {
@@ -601,13 +593,11 @@ class Filter {
         }
 
         const matches = [];
-        let start = 0;
         let index = haystack.indexOf(needle);
 
         while (index >= 0) {
             matches.push([index, index + needle.length]);
-            start = index + needle.length + 1;
-            index = haystack.indexOf(needle, start);
+            index = haystack.indexOf(needle, index + needle.length);
         }
 
         return matches;
@@ -615,11 +605,12 @@ class Filter {
 
     setFilter(str) {
         this.text = str.trim();
-        this.valid = true;
         this.updateFilter();
     }
 
     updateFilter() {
+        this.valid = true;
+
         if (
             this.text.charAt(0) === "/" &&
             this.text.charAt(this.text.length - 1) === "/" &&
@@ -640,20 +631,20 @@ class Filter {
 
 class LogLine {
     consolidateRanges(ranges) {
-        ranges.sort((a, b) => a[0] - b[0]);
-        let last = ranges.unshift();
-        const result = [last];
+        const result = [];
+        let last = null;
 
-        for (const range of ranges) {
-            if (last[0] <= range[0] && last[1] >= range[0]) {
+        for (const range of [...ranges].sort((a, b) => a[0] - b[0])) {
+            // Ranges with a replacement never overlap and must stay separate.
+            if (last && last[1] >= range[0] && range.length === 2) {
                 last[1] = Math.max(last[1], range[1]);
             } else {
-                last = range;
+                last = [...range];
                 result.push(last);
             }
         }
 
-        return ranges;
+        return result;
     }
 
     view(vnode) {
@@ -713,7 +704,7 @@ class LogLine {
     viewDate(n) {
         const d = new Date(n);
         const pad = (x, p) => {
-            return `${x + Math.pow(10, p)}`.substr(-p);
+            return `${x + Math.pow(10, p)}`.slice(-p);
         };
 
         return `${d.getFullYear()}-${pad(d.getMonth() + 1, 2)}-${pad(
@@ -830,7 +821,9 @@ class State {
     }
 
     get bufferLines() {
-        return +localStorage.getItem("bufferLines") || 2000;
+        const lines = +localStorage.getItem("bufferLines");
+
+        return lines > 0 ? lines : 2000;
     }
 
     set bufferLines(value) {
@@ -957,7 +950,7 @@ class Toggle {
                         "svg",
                         {
                             viewBox: "0 0 24 24",
-                            role: "resentation",
+                            role: "presentation",
                             "aria-hidden": "true",
                             class: "H(100%) W(100%)"
                         },

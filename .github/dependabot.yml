@@ -1,0 +1,17 @@
+version: 2
+updates:
+    - package-ecosystem: npm
+      directory: /
+      schedule:
+          interval: monthly
+      groups:
+          development:
+              dependency-type: development
+      ignore:
+          # Version 4 removed glob support.
+          - dependency-name: chokidar
+            update-types: ["version-update:semver-major"]
+    - package-ecosystem: github-actions
+      directory: /
+      schedule:
+          interval: monthly

@@ -1,24 +1,31 @@
 {
     "name": "@fidian/log-viewer",
     "version": "2.3.0",
-    "description": "Watch logs in your browser with live updates and support for filtering.",
-    "license": "MIT",
+    "description": "Watch log files in your browser with live updates, searching and filtering.",
+    "license": "SEE LICENSE IN LICENSE.md",
     "bin": {
-        "log-viewer": "./server.js"
+        "log-viewer": "server.js"
     },
-    "dependencies": {
-        "chokidar": "^3.5.3",
-        "neodoc": "^2.0.2",
-        "picomatch": "^2.3.1",
-        "ws": "^8.13.0"
+    "files": [
+        "frontend",
+        "lib",
+        "server.js"
+    ],
+    "scripts": {
+        "build": "esbuild vendor/ansicolor.js vendor/jq.js --bundle --minify --outdir=frontend --out-extension:.js=.min.js && node -e \"fs.copyFileSync('node_modules/mithril/mithril.min.js', 'frontend/mithril.min.js')\"",
+        "coverage": "node --test --experimental-test-coverage --test-coverage-exclude='test/**' --test-coverage-exclude='frontend/*.min.js'",
+        "lint": "eslint",
+        "start": "node server.js",
+        "test": "node --test"
     },
     "engines": {
-        "node": ">= 8.0.0"
+        "node": ">=22"
     },
     "repository": {
         "type": "git",
-        "url": "https://github.com/fidian/log-viewer.git"
+        "url": "git+https://github.com/fidian/log-viewer.git"
     },
+    "bugs": "https://github.com/fidian/log-viewer/issues",
     "homepage": "https://github.com/fidian/log-viewer",
     "author": "Tyler Akins <fidian@rumkin.com>",
     "contributors": [
@@ -30,5 +37,21 @@
         "browser",
         "websocket",
         "tail"
-    ]
+    ],
+    "dependencies": {
+        "chokidar": "^3.6.0",
+        "neodoc": "^2.0.2",
+        "picomatch": "^4.0.7",
+        "ws": "^8.23.4"
+    },
+    "devDependencies": {
+        "@eslint/js": "^10.0.1",
+        "@jq-tools/jq": "^0.0.11",
+        "ansicolor": "^2.0.3",
+        "esbuild": "^0.28.2",
+        "eslint": "^10.17.0",
+        "globals": "^17.15.1",
+        "jsdom": "^31.3.0",
+        "mithril": "^2.3.8"
+    }
 }

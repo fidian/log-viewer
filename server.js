@@ -17,9 +17,15 @@ Usage:
 
 FILE is either a filename, a directory, or a glob. You may specify as many as
 you like. Files are all resolved from the current working directory, which is
-different from the --index option.
+different from the --frontend option. For a directory, the files directly inside
+are watched.
 
 Options:
+    --allow-origin=ORIGINS
+                    Other websites that may read the logs, separated by commas,
+                    such as "https://logs.example.com". Needed when a proxy
+                    changes the Host header without setting X-Forwarded-Host.
+                    Use "*" to allow every website.
     --buffer=LINES  Number of lines to buffer for each file. When the UI
                     connects, these lines are sent for the initial load of the
                     page. [default: 2000]
@@ -43,6 +49,17 @@ Options:
 const args = neodoc.run(usage(), {
     laxPlacement: true
 });
+
+for (const option of ["--buffer", "--expire"]) {
+    if (!(args[option] >= 0)) {
+        console.error(`${option} must be a number and not negative`);
+        process.exit(1);
+    }
+}
+
+const allowedOrigins = String(args["--allow-origin"] || "")
+    .split(",")
+    .map((origin) => origin.trim());
 const dirPath = httpServer.dirPath(__dirname, args["--frontend"]);
 
 if (!args["--quiet"]) {
@@ -53,9 +70,9 @@ if (!args["--quiet"]) {
 
 const tailTracker = new TailTracker(args["--expire"], args["--buffer"]);
 const watcher = new Watcher(tailTracker, args["--quiet"], args["--poll"]);
-watcher.watch(args.FILE, args["--poll"], tailTracker);
+watcher.watch(args.FILE);
 const server = httpServer.makeServer(dirPath, args["--quiet"]);
-wsServer.attach(server, tailTracker);
+wsServer.attach(server, tailTracker, allowedOrigins);
 server.listen(args["--port"]);
 
 if (!args["--quiet"]) {

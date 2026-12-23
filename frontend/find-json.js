@@ -1,5 +1,3 @@
-/* global window */
-
 "use strict";
 
 window.findJson = function (stringToTest) {
@@ -38,6 +36,10 @@ window.findJson = function (stringToTest) {
         return pos + 1;
     }
 
+    // A line of nothing but "[" would otherwise be scanned to the end once for
+    // every bracket. Lines are not trusted, so stop looking after a while.
+    let budget = 10000 + stringToTest.length * 50;
+
     function findEndOfJson(str, pos) {
         let depth = 0;
         let c = str.charAt(pos);
@@ -67,6 +69,7 @@ window.findJson = function (stringToTest) {
 
     function testForJson(str, start) {
         const end = findEndOfJson(str, start);
+        budget -= (end === -1 ? str.length : end) - start;
 
         if (end === -1) {
             return null;
@@ -82,7 +85,7 @@ window.findJson = function (stringToTest) {
                 end: end,
                 parsed: parsed
             };
-        } catch (ignore) {
+        } catch {
             return null;
         }
     }
@@ -91,12 +94,12 @@ window.findJson = function (stringToTest) {
     let nextIndex = findNextOpeningIndex(stringToTest, start);
     const matches = [];
 
-    while (nextIndex >= 0) {
+    while (nextIndex >= 0 && budget > 0) {
         const result = testForJson(stringToTest, nextIndex);
 
         if (result) {
             matches.push(result);
-            start = result.end + 1;
+            start = result.end;
         } else {
             start = nextIndex + 1;
         }

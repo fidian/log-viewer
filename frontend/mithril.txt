@@ -1,2 +1,0 @@
-Downloaded from
-https://cdnjs.cloudflare.com/ajax/libs/mithril/2.2.3/mithril.min.js

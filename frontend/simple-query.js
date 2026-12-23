@@ -1,5 +1,3 @@
-/* global window */
-
 "use strict";
 
 function determineTokenType(token) {
@@ -176,7 +174,7 @@ function buildNode(tokens) {
 
     if (token.groupOpen) {
         const result = buildTreeNode(tokens);
-        const closing = tokens.shift();
+        const closing = getToken(tokens);
 
         if (token.groupMatch !== closing.term) {
             throw new Error("Invalid balancing of groups");
@@ -198,37 +196,30 @@ function buildNodeWithNegation(tokens) {
     return buildNode(tokens);
 }
 
-function buildTreeNode(tokens, left) {
-    if (!left) {
-        left = buildNodeWithNegation(tokens);
-    }
+// Builds from left to right until the end of the tokens or of the group.
+function buildTreeNode(tokens) {
+    let left = buildNodeWithNegation(tokens);
 
-    let operation = "<implicit>";
+    while (tokens.length && !tokens[0].groupClose) {
+        let operation = "<implicit>";
 
-    if (!tokens.length) {
-        return left;
-    }
+        if (tokens[0].and || tokens[0].or) {
+            operation = tokens[0].and ? "AND" : "OR";
+            tokens.shift();
 
-    if (tokens[0].and || tokens[0].or) {
-        operation = tokens[0].and ? "AND" : "OR";
-        tokens.shift();
-
-        if (!tokens.length) {
-            throw new Error("Encountered operator at end");
+            if (!tokens.length) {
+                throw new Error("Encountered operator at end");
+            }
         }
+
+        left = {
+            left,
+            operation,
+            right: buildNodeWithNegation(tokens)
+        };
     }
 
-    let right = buildNodeWithNegation(tokens);
-
-    if (tokens.length) {
-        right = buildTreeNode(tokens, right);
-    }
-
-    return {
-        left,
-        operation,
-        right
-    };
+    return left;
 }
 
 function buildWildcardRegex(leaf) {
@@ -275,8 +266,11 @@ function buildMatcherLeaf(leaf, flags) {
         pattern = buildWildcardRegex(leaf);
     }
 
-    const regexFlags = flags.caseInsensitive ? "ig" : "g";
+    const regexFlags = flags.caseInsensitive ? "i" : "";
+
+    // With the "g" flag, test() continues after the previous match.
     const regex = new RegExp(pattern, regexFlags);
+    const regexAll = new RegExp(pattern, `${regexFlags}g`);
 
     if (leaf.negated) {
         if (flags.multi) {
@@ -306,23 +300,18 @@ function buildMatcherLeaf(leaf, flags) {
 
     if (flags.returnPositions) {
         return (input) => {
-            let result = regex.exec(input);
-            const matches = [];
+            const results = [...input.matchAll(regexAll)];
 
-            while (result !== null) {
-                if (regex.lastIndex === result.index) {
-                    return [];
-                }
-
-                matches.push([result.index, regex.lastIndex]);
-                result = regex.exec(input);
+            if (!results.length) {
+                return false;
             }
 
-            if (matches.length) {
-                return matches;
-            }
-
-            return false;
+            return results
+                .filter((result) => result[0])
+                .map((result) => [
+                    result.index,
+                    result.index + result[0].length
+                ]);
         };
     }
 
@@ -334,7 +323,16 @@ function buildMatcher(tree, flags) {
         const left = buildMatcher(tree.left, flags);
         const right = buildMatcher(tree.right, flags);
 
-        if (tree.operator === "OR") {
+        if (tree.operation === "OR") {
+            if (flags.returnPositions) {
+                return (input) => {
+                    const a = left(input);
+                    const b = right(input);
+
+                    return a && b ? [].concat(a, b) : a || b;
+                };
+            }
+
             return (input) => left(input) || right(input);
         }
 
@@ -370,11 +368,18 @@ function buildMatcher(tree, flags) {
  *  * returnPositions (boolean): Instead of returning a boolean, the matching
  *    function returns an array of positions used to match. Incompatible with
  *    "multi". Example response is [[1, 3], [10, 14]] indicating
- *    input.substring(1, 3) and input.substring(10, 14) were both used.
+ *    input.substring(1, 3) and input.substring(10, 14) were both used. The
+ *    array is empty when there's a match without positions, such as for "not".
+ *    The result is false when there is no match.
  */
 window.simpleQuery = (query, flags) => {
     const tokens = parseQueryToTokens(query);
     const tree = buildTreeNode(tokens);
+
+    if (tokens.length) {
+        throw new Error("Unexpected closing of a group");
+    }
+
     const matcher = buildMatcher(tree, flags || {});
 
     return matcher;
