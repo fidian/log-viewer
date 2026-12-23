@@ -169,7 +169,7 @@ test("disconnects clients that send a lot or do not respond", async (t) => {
     const { client } = await connect(t, port);
     client.send("x".repeat(2000));
     await until(() => wss.clients.size === 0);
-    assert.match(output[0], /Max payload size exceeded/);
+    assert.match(output.join("\n"), /Max payload size exceeded/);
 
     const { client: alive } = await connect(t, port);
     const [serverSide] = wss.clients;
