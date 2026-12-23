@@ -96,4 +96,4 @@ Wrapping long lines and showing the log ingestion timestamps.
 
 ## License
 
-MIT with two additional clauses, see [LICENSE.md](LICENSE.md).
+[MIT](LICENSE.md)

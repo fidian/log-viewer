@@ -2,7 +2,7 @@
     "name": "@fidian/log-viewer",
     "version": "3.0.0",
     "description": "Watch log files in your browser with live updates, searching and filtering.",
-    "license": "SEE LICENSE IN LICENSE.md",
+    "license": "MIT",
     "bin": {
         "log-viewer": "server.js"
     },
