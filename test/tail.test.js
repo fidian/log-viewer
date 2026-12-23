@@ -170,7 +170,9 @@ test("reports errors while following", async (t) => {
 });
 
 test("splits endless lines", async (t) => {
-    const s = setup(t, `${"x".repeat(25)}\nend\n`, 100, 10);
+    const s = setup(t, `${"x".repeat(25)}\nend\n`, 100, {
+        lineLength: 10
+    });
 
     // Write in pieces because only unfinished lines are split.
     fs.writeFileSync(s.file, "x".repeat(25));
@@ -183,4 +185,30 @@ test("splits endless lines", async (t) => {
         s.lines().map((x) => x.length),
         [10, 10, 5]
     );
+});
+
+test("history is limited by size, oldest first", async (t) => {
+    const s = setup(t, "", 100, { bufferBytes: 10 });
+    s.tail.newEvent("line", "aaaa");
+    s.tail.newEvent("line", "€€");
+    await until(() => s.tail.events.length === 2);
+    s.tail.newEvent("line", "b");
+    await until(() => s.tail.events.length === 2 && s.tail.bufferBytes === 7);
+    assert.deepEqual(
+        s.tail.events.map((e) => e.content),
+        ["€€", "b"]
+    );
+});
+
+test("the default limits keep a file without newlines small", async (t) => {
+    const s = setup(t, "");
+    const piece = "x".repeat(1024 * 1024);
+
+    for (let i = 0; i < 80; i += 1) {
+        s.tail.receiveText(piece);
+    }
+
+    await until(() => s.tail.events.length);
+    assert.equal(s.tail.events.length, 64);
+    assert.equal(s.tail.bufferBytes, 64 * 1024 * 1024);
 });

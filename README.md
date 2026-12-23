@@ -17,13 +17,15 @@ Then open <http://localhost:8888/>. Files that do not exist yet are picked up wh
 
 | Option | Meaning |
 |---|---|
+| `--allow-host=HOSTS` | Host names of this server, separated by commas. See [Security](#security). |
 | `--allow-origin=ORIGINS` | Other websites that may read the logs, separated by commas. See [Security](#security). |
-| `--buffer=LINES` | Lines to keep in memory for each file and send when a browser connects. Default: 2000. |
+| `--buffer=LINES` | Lines to keep in memory for each file and send when a browser connects, up to 64 MiB. Default: 2000. |
 | `--expire=MIN` | Minutes to remember a removed file, in case it is being rotated. Default: 10. |
 | `--frontend=DIR` | Serve a different UI. Only files directly in this folder are served. |
 | `--poll` | Poll instead of using filesystem events. Useful for network drives. |
 | `--port=PORT` | Port for the web server. Default: 8888. |
 | `--quiet` | Only print errors. |
+| `--trust-proxy` | Use the `X-Forwarded-Host` header from a proxy as the host. |
 
 ## Searching
 
@@ -43,7 +45,16 @@ The options menu also has line wrapping, the time each line was found, the scrol
 
 There is no login, and the server listens on all network interfaces. Anyone who can reach the port can read the logs. Use a firewall, or a proxy with authentication.
 
-Browsers are only allowed to connect from the page that `log-viewer` serves, so other websites are not able to read your logs. If a proxy changes the `Host` header, have it set `X-Forwarded-Host`, or use `--allow-origin=https://logs.example.com`.
+Other websites are not able to read your logs through your browser. Connections are accepted only when both of these are true:
+
+* The address in the browser uses `localhost`, an IP address, the name of the machine or a name from `--allow-host`.
+* The page came from that same address or a website from `--allow-origin`.
+
+**When you use another host name or a reverse proxy, you need to allow it:**
+
+    log-viewer --allow-host=logs.example.com /var/log/syslog
+
+If the proxy changes the `Host` header, have it set `X-Forwarded-Host` and add `--trust-proxy`. The page stays on "connecting" when a connection is refused, and the server prints the reason and the option to use.
 
 ## Problems?
 
@@ -51,7 +62,7 @@ Browsers are only allowed to connect from the page that `log-viewer` serves, so 
 
 **Chrome stops updating.** Chrome suspends inactive tabs. Add the site to the exceptions at `chrome://settings/performance`.
 
-**A very long line is split.** Lines are limited to 10 MiB.
+**A very long line is split.** Lines are limited to about one million characters.
 
 ## Screenshots
 

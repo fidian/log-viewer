@@ -23,9 +23,12 @@ are watched.
 Options:
     --allow-origin=ORIGINS
                     Other websites that may read the logs, separated by commas,
-                    such as "https://logs.example.com". Needed when a proxy
-                    changes the Host header without setting X-Forwarded-Host.
-                    Use "*" to allow every website.
+                    such as "https://dashboard.example.com". Use "*" to allow
+                    every website.
+    --allow-host=HOSTS
+                    Host names of this server, separated by commas, such as
+                    "logs.example.com". Always allowed are localhost, IP
+                    addresses and the name of this machine.
     --buffer=LINES  Number of lines to buffer for each file. When the UI
                     connects, these lines are sent for the initial load of the
                     page. [default: 2000]
@@ -43,7 +46,8 @@ Options:
     --poll          Enable polling instead of monitoring filesystem events.
     --port=PORT     Specify the HTTP server's port. If proxied, the proxy must
                     support upgrading to a WebSocket. [default: 8888]
-    --quiet         Suppress log messages.`;
+    --quiet         Suppress log messages.
+    --trust-proxy   Use the X-Forwarded-Host header from a proxy as the host.`;
 }
 
 const args = neodoc.run(usage(), {
@@ -57,9 +61,13 @@ for (const option of ["--buffer", "--expire"]) {
     }
 }
 
-const allowedOrigins = String(args["--allow-origin"] || "")
-    .split(",")
-    .map((origin) => origin.trim());
+function list(option) {
+    return String(args[option] || "")
+        .split(",")
+        .map((item) => item.trim())
+        .filter((item) => item);
+}
+
 const dirPath = httpServer.dirPath(__dirname, args["--frontend"]);
 
 if (!args["--quiet"]) {
@@ -72,7 +80,11 @@ const tailTracker = new TailTracker(args["--expire"], args["--buffer"]);
 const watcher = new Watcher(tailTracker, args["--quiet"], args["--poll"]);
 watcher.watch(args.FILE);
 const server = httpServer.makeServer(dirPath, args["--quiet"]);
-wsServer.attach(server, tailTracker, allowedOrigins);
+wsServer.attach(server, tailTracker, {
+    allowedHosts: list("--allow-host"),
+    allowedOrigins: list("--allow-origin"),
+    trustProxy: args["--trust-proxy"]
+});
 server.listen(args["--port"]);
 
 if (!args["--quiet"]) {

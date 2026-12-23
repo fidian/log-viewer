@@ -124,10 +124,18 @@ test("findJson finds objects and arrays", async (t) => {
 test("findJson does not hang on hostile lines", async (t) => {
     const { window } = await open(t);
 
-    for (const str of ["[".repeat(300000), '["'.repeat(150000)]) {
+    for (const [str, count] of [
+        ["[".repeat(300000), 0],
+        ['["'.repeat(150000), 0],
+        ["[] ".repeat(700000), 1000],
+        ["{} ".repeat(700000), 1000],
+        ["[a]".repeat(700000), 0],
+        ["{a}".repeat(700000), 0]
+    ]) {
         const start = Date.now();
-        assert.equal(window.findJson(str), null);
-        assert.ok(Date.now() - start < 5000);
+        assert.equal((window.findJson(str) || []).length, count);
+        const time = Date.now() - start;
+        assert.ok(time < 5000, `${str.substring(0, 6)} took ${time} ms`);
     }
 });
 

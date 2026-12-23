@@ -1,19 +1,18 @@
 "use strict";
 
 window.findJson = function (stringToTest) {
+    const opening = /[{[]/g;
+
+    // Only looks at the characters up to the next one. Searching for "{" and
+    // "[" separately would read the rest of the line each time when it has
+    // just one of them.
     function findNextOpeningIndex(str, start) {
-        const brace = str.indexOf("{", start);
-        const bracket = str.indexOf("[", start);
+        opening.lastIndex = start;
+        const result = opening.exec(str);
+        const index = result ? result.index : -1;
+        budget -= (result ? index : str.length) - start;
 
-        if (brace === -1) {
-            return bracket;
-        }
-
-        if (bracket === -1) {
-            return brace;
-        }
-
-        return Math.min(brace, bracket);
+        return index;
     }
 
     function findEndOfString(str, pos) {
@@ -38,6 +37,8 @@ window.findJson = function (stringToTest) {
 
     // A line of nothing but "[" would otherwise be scanned to the end once for
     // every bracket. Lines are not trusted, so stop looking after a while.
+    // Failing to parse is slow as well, which is why attempts are also limited.
+    let attempts = 1000;
     let budget = 10000 + stringToTest.length * 50;
 
     function findEndOfJson(str, pos) {
@@ -94,7 +95,9 @@ window.findJson = function (stringToTest) {
     let nextIndex = findNextOpeningIndex(stringToTest, start);
     const matches = [];
 
-    while (nextIndex >= 0 && budget > 0) {
+    while (nextIndex >= 0 && budget > 0 && attempts > 0) {
+        attempts -= 1;
+
         const result = testForJson(stringToTest, nextIndex);
 
         if (result) {

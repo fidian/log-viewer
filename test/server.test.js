@@ -6,6 +6,7 @@ const fs = require("fs");
 const http = require("http");
 const httpServer = require("../lib/http-server");
 const net = require("net");
+const os = require("os");
 const path = require("path");
 const wsServer = require("../lib/ws-server");
 const { WebSocket } = require("ws");
@@ -131,30 +132,132 @@ test("other websites are not able to read logs", async (t) => {
     const wss = wsServer.attach(
         server,
         { tails: {}, eventEmitter: new events.EventEmitter() },
-        ["https://ok.example"]
+        { allowedOrigins: ["https://ok.example"] }
     );
     closeLater(t, wss);
 
+    for (const origin of [`http://127.0.0.1:${port}`, "https://ok.example"]) {
+        assert.ok((await connect(t, port, { origin })).client, origin);
+    }
+
     for (const headers of [
-        { origin: `http://127.0.0.1:${port}` },
-        { origin: "https://ok.example" },
-        { origin: "https://logs.example", "x-forwarded-host": "logs.example" },
-        { origin: "https://logs.example", host: "logs.example:443" }
+        { origin: "https://evil.example" },
+        { origin: "http://127.0.0.1:1" },
+        { origin: "null" },
+
+        // DNS rebinding, where both are the same.
+        { origin: `http://evil.example:${port}`, host: `evil.example:${port}` }
     ]) {
-        assert.ok((await connect(t, port, headers)).client, headers.origin);
+        const { err } = await connect(t, port, headers);
+        assert.match(String(err), /401/, headers.origin);
     }
 
-    for (const origin of [
-        "https://evil.example",
-        "http://127.0.0.1:1",
-        "null"
+    assert.equal(output.length, 4);
+    assert.match(output[0], /--allow-origin/);
+    assert.match(output[3], /"evil\.example:\d+" is not trusted.*--allow-host/);
+});
+
+test("only known host names are trusted", (t) => {
+    t.mock.method(os, "hostname", () => "Box.lan.example");
+    const same = (host) => ({ host, origin: `http://${host}` });
+    const refused = (headers, access) => !!wsServer.refusal(headers, access);
+
+    for (const host of [
+        "localhost:8888",
+        "LOCALHOST",
+        "app.localhost:8888",
+        "127.0.0.1:8888",
+        "192.168.1.5",
+        "[::1]:8888",
+        "box:8888",
+        "box.lan.example"
     ]) {
-        const { err } = await connect(t, port, { origin });
-        assert.match(String(err), /401/, origin);
+        assert.equal(refused(same(host)), false, host);
     }
 
-    assert.equal(output.length, 3);
-    assert.ok(wsServer.isAllowed({ origin: "https://any.example" }, ["*"]));
+    for (const host of [
+        "",
+        "evil.example",
+        "localhost.evil.example",
+        "notlocalhost",
+        "127.0.0.1.evil.example",
+        "box.evil.example"
+    ]) {
+        assert.ok(refused(same(host)), host);
+        assert.ok(refused({ host }), `${host} without origin`);
+    }
+
+    const allowedHosts = ["Logs.example"];
+    assert.equal(refused(same("logs.example"), { allowedHosts }), false);
+    assert.ok(refused(same("evil.example"), { allowedHosts }));
+
+    // Allowing websites does not allow other host names.
+    assert.ok(refused(same("evil.example"), { allowedOrigins: ["*"] }));
+    assert.equal(
+        refused(
+            { host: "localhost", origin: "https://any.example" },
+            { allowedOrigins: ["*"] }
+        ),
+        false
+    );
+});
+
+test("X-Forwarded-Host is only used for a trusted proxy", () => {
+    const allowedHosts = ["logs.example"];
+    const headers = {
+        host: "localhost:8888",
+        origin: "https://logs.example",
+        "x-forwarded-host": "logs.example:443, other"
+    };
+    assert.ok(wsServer.refusal(headers, { allowedHosts }));
+    assert.equal(
+        wsServer.refusal(headers, { allowedHosts, trustProxy: true }),
+        null
+    );
+    assert.match(wsServer.refusal(headers, { trustProxy: true }), /not trusted/);
+});
+
+test("large history is sent in parts", async (t) => {
+    const { server, port } = await listen(t, root);
+    const content = "x".repeat(400000);
+    const list = [1, 2, 3, 4, 5].map((id) => ({ id, content }));
+    const wss = wsServer.attach(server, {
+        tails: { a: { path: "a", events: list } },
+        eventEmitter: new events.EventEmitter()
+    });
+    closeLater(t, wss);
+    const { messages } = await connect(t, port);
+    await until(() => messages.length === 4);
+    assert.deepEqual(
+        messages.slice(1).map((m) => m.events.map((e) => e.id)),
+        [[1, 2], [3, 4], [5]]
+    );
+});
+
+test("events that can not be sent do not stop the program", async (t) => {
+    const output = captureConsole(t);
+    const { server, port } = await listen(t, root);
+    const eventEmitter = new events.EventEmitter();
+    const bad = {
+        toJSON() {
+            throw new RangeError("Invalid string length");
+        }
+    };
+    const wss = wsServer.attach(server, {
+        tails: { a: { path: "a", events: [bad] } },
+        eventEmitter
+    });
+    closeLater(t, wss);
+    const { messages } = await connect(t, port);
+    await until(() => messages.length === 1);
+    eventEmitter.emit("update", { path: "a", events: [bad] });
+    eventEmitter.emit("remove", { path: "a" });
+    await until(() => messages.length === 2);
+    assert.equal(messages[1].type, "remove");
+    assert.deepEqual(output, [
+        "RangeError: Invalid string length",
+        "RangeError: Invalid string length"
+    ]);
 });
 
 test("disconnects clients that send a lot or do not respond", async (t) => {
@@ -211,12 +314,15 @@ test("the program works from start to finish", async (t) => {
     const result = run(t, [
         `--port=${port}`,
         "--allow-origin=https://a.example, https://b.example",
+        "--allow-host=logs.example",
+        "--trust-proxy",
         file
     ]);
     await until(() => result.output.includes("Tracking file"));
     assert.match((await get(port, "/")).body, /<title>Log Viewer/);
     const { messages } = await connect(t, port, {
-        origin: "https://b.example"
+        origin: "https://b.example",
+        "x-forwarded-host": "logs.example"
     });
     await until(() => JSON.stringify(messages).includes("hello"));
 });
