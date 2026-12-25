@@ -176,7 +176,7 @@ test("reports errors while following", async (t) => {
 
 test("tries again while another program has a lease on the file", async (t) => {
     const output = captureConsole(t);
-    const s = setup(t, "one\n");
+    const s = setup(t, "one\ntwo\nthree\n", 2);
     const { open } = fs.promises;
     let failures = 3;
     t.mock.method(fs.promises, "open", async (...args) => {
@@ -188,7 +188,8 @@ test("tries again while another program has a lease on the file", async (t) => {
         return open(...args);
     });
     s.start();
-    await until(() => s.lines().length === 1);
+    await until(() => s.lines().length);
+    assert.deepEqual(s.lines(), ["two", "three"]);
     assert.equal(failures, 0);
     assert.deepEqual(s.system(), ["Started tracking file"]);
     assert.deepEqual(output, []);
