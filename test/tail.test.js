@@ -174,6 +174,26 @@ test("reports errors while following", async (t) => {
     assert.match(s.system()[2], /^Error reading end of file/);
 });
 
+test("tries again while another program has a lease on the file", async (t) => {
+    const output = captureConsole(t);
+    const s = setup(t, "one\n");
+    const { open } = fs.promises;
+    let failures = 3;
+    t.mock.method(fs.promises, "open", async (...args) => {
+        if (failures) {
+            failures -= 1;
+            throw Object.assign(new Error("EAGAIN"), { code: "EAGAIN" });
+        }
+
+        return open(...args);
+    });
+    s.start();
+    await until(() => s.lines().length === 1);
+    assert.equal(failures, 0);
+    assert.deepEqual(s.system(), ["Started tracking file"]);
+    assert.deepEqual(output, []);
+});
+
 test("continues when a refused file is replaced by a regular one", async (t) => {
     const output = captureConsole(t);
     const s = setup(t, "one\n");
@@ -184,10 +204,10 @@ test("continues when a refused file is replaced by a regular one", async (t) => 
     s.change();
     await until(() => s.system().length === 2);
     fs.rmdirSync(s.file);
-    fs.writeFileSync(s.file, "one\ntwo\n");
+    fs.writeFileSync(s.file, "a new file\n");
     s.change();
     await until(() => s.lines().length === 2);
-    assert.deepEqual(s.lines(), ["one", "two"]);
+    assert.deepEqual(s.lines(), ["one", "a new file"]);
     assert.equal(output.length, 1);
 });
 
