@@ -39,7 +39,7 @@
         "tail"
     ],
     "dependencies": {
-        "chokidar": "^3.6.0",
+        "chokidar": "^4.0.3",
         "neodoc": "^2.0.2",
         "picomatch": "^4.0.7",
         "ws": "^8.23.4"

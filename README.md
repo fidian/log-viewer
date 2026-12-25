@@ -65,7 +65,7 @@ If the proxy changes the `Host` header, have it set `X-Forwarded-Host` and add `
 
 ## Problems?
 
-**There are many "Ignoring" lines or a lot of memory is used.** A glob for a folder, such as `"/opt/*/*.log"`, watches everything under `/opt`. List the folders instead: `log-viewer /opt/{app,proxy}/\*.log`. The shell expands the braces and leaves the `*`.
+**A lot of memory is used.** A glob with `**`, such as `"/opt/**/*.log"`, watches every folder under `/opt`. Name the folders instead, such as `"/opt/{app,proxy}/*.log"`, or use `*` for each level: `"/opt/*/*.log"`.
 
 **Chrome stops updating.** Chrome suspends inactive tabs. Add the site to the exceptions at `chrome://settings/performance`.
 
