@@ -157,7 +157,10 @@ test("reports read errors and recovers when the file is back", async (t) => {
     fs.rmdirSync(s.file);
     fs.writeFileSync(s.file, "back\n");
     s.start();
-    await until(() => s.lines().length === 1);
+
+    // The change from before may already read the new file.
+    await until(() => s.lines().length >= 1);
+    assert.equal(s.lines()[0], "back");
 });
 
 test("reports errors while following", async (t) => {
