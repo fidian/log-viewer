@@ -1,6 +1,6 @@
 {
     "name": "@fidian/log-viewer",
-    "version": "3.0.0",
+    "version": "3.0.1",
     "description": "Watch log files in your browser with live updates, searching and filtering.",
     "license": "MIT",
     "bin": {
