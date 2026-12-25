@@ -22,6 +22,7 @@ Then open <http://localhost:8888/>. Files that do not exist yet are picked up wh
 | `--buffer=LINES` | Lines to keep in memory for each file and send when a browser connects, up to 64 MiB. Default: 2000. |
 | `--expire=MIN` | Minutes to remember a removed file, in case it is being rotated. Default: 10. |
 | `--frontend=DIR` | Serve a different UI. Only files directly in this folder are served. |
+| `--host=ADDRESS` | Address to listen on. Use `0.0.0.0` to let other computers connect. Default: `127.0.0.1`, only this computer. See [Security](#security). |
 | `--poll` | Poll instead of using filesystem events. Useful for network drives. |
 | `--port=PORT` | Port for the web server. Default: 8888. |
 | `--quiet` | Only print errors. |
@@ -43,7 +44,11 @@ The options menu also has line wrapping, the time each line was found, the scrol
 
 ## Security
 
-There is no login, and the server listens on all network interfaces. Anyone who can reach the port can read the logs. Use a firewall, or a proxy with authentication.
+There is no login. By default, only programs on the same computer can connect, which includes its other users.
+
+To open the page from other computers, use `--host=0.0.0.0`, or the address of one network interface. Then anyone who can reach the port can read the logs, so use a firewall. A proxy with authentication on the same computer is safer and works without `--host`. In a container, `--host=0.0.0.0` is needed.
+
+Before version 4.0, the server always listened on all network interfaces.
 
 Other websites are not able to read your logs through your browser. Connections are accepted only when both of these are true:
 

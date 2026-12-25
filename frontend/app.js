@@ -315,13 +315,25 @@ class ConfigPanel {
             m("label.D(f).Jc(spb)", [
                 m("span.Mend(4px)", "Scrollback buffer size"),
                 m("input.W(5em).Ta(end)", {
-                    value: state.bufferLines,
+                    // New log lines redraw the page, so remember what is
+                    // being typed.
+                    value: this.bufferLines ?? state.bufferLines,
                     type: "number",
+                    min: 0,
                     oninput: (event) => {
-                        state.bufferLines = +event.target.value;
-                        bridge.adjustBufferLines(state.bufferLines);
+                        this.bufferLines = event.target.value;
+                    },
 
-                        return false;
+                    // Happens for Enter or when leaving the field. Applying
+                    // each key would throw away lines on the way from 2000
+                    // to 5000.
+                    onchange: (event) => {
+                        if (event.target.value !== "") {
+                            state.bufferLines = +event.target.value;
+                            bridge.adjustBufferLines(state.bufferLines);
+                        }
+
+                        this.bufferLines = null;
                     }
                 })
             ])

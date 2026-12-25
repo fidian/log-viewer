@@ -313,6 +313,39 @@ test("limits the scrollback", async (t) => {
     assert.equal(page.eval("state.bufferLines"), 2000);
 });
 
+test("applies the scrollback when done typing", async (t) => {
+    const page = await open(t, {
+        ...selected,
+        configPanelOpen: "1",
+        bufferLines: "3"
+    });
+    const input = page.document.querySelector("[type=number]");
+    const send = async (type, value = input.value) => {
+        input.value = value;
+        input.dispatchEvent(new page.window.Event(type));
+        await page.redraw();
+    };
+    const stored = () => page.window.localStorage.getItem("bufferLines");
+    page.log("1", "2", "3");
+    await send("input", "");
+    await send("input", "2");
+    page.log("4");
+    await page.redraw();
+    assert.equal(input.value, "2");
+    assert.equal(stored(), "3");
+    assert.deepEqual(page.rows(), ["2", "3", "4"]);
+    await send("change");
+    assert.equal(stored(), "2");
+    assert.deepEqual(page.rows(), ["3", "4"]);
+
+    // An empty field goes back to the number in use.
+    await send("input", "");
+    await send("change");
+    assert.equal(input.value, "2");
+    assert.equal(stored(), "2");
+    assert.deepEqual(page.rows(), ["3", "4"]);
+});
+
 test("accepts a very large update", async (t) => {
     const page = await open(t, { bufferLines: "5" });
     page.send({
@@ -355,7 +388,7 @@ test("settings are remembered", async (t) => {
     page.eval("m").request = async (url) => pinged.push(url);
     const [buffer, ping] = page.document.querySelectorAll("[type=number]");
     buffer.value = "50";
-    buffer.dispatchEvent(new page.window.Event("input"));
+    buffer.dispatchEvent(new page.window.Event("change"));
     ping.value = "0.01";
     ping.dispatchEvent(new page.window.Event("input"));
     assert.equal(page.window.localStorage.getItem("bufferLines"), "50");

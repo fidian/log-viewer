@@ -335,3 +335,46 @@ test("rejects bad options", async (t) => {
         assert.match(result.output, /must be a number/);
     }
 });
+
+test("listens only on this computer unless --host is used", async (t) => {
+    const outside = Object.values(os.networkInterfaces())
+        .flat()
+        .find((item) => item.family === "IPv4" && !item.internal)?.address;
+
+    for (const [options, address] of [
+        [[], "127.0.0.1"],
+        [["--host=0.0.0.0"], "0.0.0.0"]
+    ]) {
+        const result = run(t, ["--port=0", ...options, "x.log"]);
+        await until(() => result.output.includes("Opened server on"));
+        const match = /Opened server on (.*), port (\d+)/.exec(result.output);
+        assert.equal(match[1], address);
+        assert.equal((await get(match[2], "/")).status, 200);
+
+        if (outside) {
+            const request = fetch(`http://${outside}:${match[2]}/`);
+
+            if (options.length) {
+                assert.equal((await request).status, 200);
+            } else {
+                await assert.rejects(request);
+            }
+        }
+    }
+});
+
+test("reports a wrong --host or a used port", async (t) => {
+    const { port } = await listen(t, root);
+
+    for (const [options, message] of [
+        [["--host=", "--port=0"], /--host must be an address/],
+        [["--host=192.0.2.1", "--port=0"], /Unable to start.*EADDRNOTAVAIL/],
+        [[`--port=${port}`], /Unable to start.*EADDRINUSE/]
+    ]) {
+        const result = run(t, ["--quiet", ...options, "x.log"]);
+        await until(() => result.code !== null, message);
+        assert.equal(result.code, 1);
+        assert.match(result.output, message);
+        assert.doesNotMatch(result.output, /at .*server\.js/);
+    }
+});

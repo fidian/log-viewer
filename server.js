@@ -43,6 +43,9 @@ Options:
                     starting with ".", it is relative to the current
                     working directory. Otherwise it defaults to the
                     script's folder. [default: frontend]
+    --host=ADDRESS  Address to listen on. Without this option, only this
+                    computer can connect (127.0.0.1). Use 0.0.0.0 to let other
+                    computers connect. There is no login.
     --poll          Enable polling instead of monitoring filesystem events.
     --port=PORT     Specify the HTTP server's port. If proxied, the proxy must
                     support upgrading to a WebSocket. [default: 8888]
@@ -59,6 +62,15 @@ for (const option of ["--buffer", "--expire"]) {
         console.error(`${option} must be a number and not negative`);
         process.exit(1);
     }
+}
+
+// The default is not in the usage text because neodoc would read it as 127.
+const host = String(args["--host"] ?? "127.0.0.1").trim();
+
+// Node.js listens on all network interfaces when this is empty.
+if (!host) {
+    console.error("--host must be an address, such as 127.0.0.1");
+    process.exit(1);
 }
 
 function list(option) {
@@ -80,13 +92,20 @@ const tailTracker = new TailTracker(args["--expire"], args["--buffer"]);
 const watcher = new Watcher(tailTracker, args["--quiet"], args["--poll"]);
 watcher.watch(args.FILE);
 const server = httpServer.makeServer(dirPath, args["--quiet"]);
+
+// Before the WebSocket server, which throws the same error.
+server.on("error", (err) => {
+    console.error(`Unable to start the server: ${err.message}`);
+    process.exit(1);
+});
 wsServer.attach(server, tailTracker, {
     allowedHosts: list("--allow-host"),
     allowedOrigins: list("--allow-origin"),
     trustProxy: args["--trust-proxy"]
 });
-server.listen(args["--port"]);
-
-if (!args["--quiet"]) {
-    console.log(`Opened server on port: ${args["--port"]}`);
-}
+server.listen({ host, port: args["--port"] }, () => {
+    if (!args["--quiet"]) {
+        const { address, port } = server.address();
+        console.log(`Opened server on ${address}, port ${port}`);
+    }
+});
