@@ -319,7 +319,7 @@ class ConfigPanel {
                     // being typed.
                     value: this.bufferLines ?? state.bufferLines,
                     type: "number",
-                    min: 0,
+                    min: 1,
                     oninput: (event) => {
                         this.bufferLines = event.target.value;
                     },
@@ -328,7 +328,7 @@ class ConfigPanel {
                     // each key would throw away lines on the way from 2000
                     // to 5000.
                     onchange: (event) => {
-                        if (event.target.value !== "") {
+                        if (event.target.value >= 1) {
                             state.bufferLines = +event.target.value;
                             bridge.adjustBufferLines(state.bufferLines);
                         }

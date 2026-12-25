@@ -11,7 +11,7 @@ Requires Node.js 22 or newer.
     npm install -g @fidian/log-viewer
     log-viewer /var/log/syslog "/var/log/nginx/*.log"
 
-Then open <http://localhost:8888/>. Files that do not exist yet are picked up when they appear. For a directory, the files directly inside are followed.
+Then open <http://127.0.0.1:8888/>. Files that do not exist yet are picked up when they appear. For a directory, the files directly inside are followed.
 
 **Quote globs.** Otherwise the shell expands them, and files created later are not noticed.
 
@@ -40,13 +40,15 @@ Then open <http://localhost:8888/>. Files that do not exist yet are picked up wh
 
 Matches are highlighted. ANSI colors are shown when not searching.
 
-The options menu also has line wrapping, the time each line was found, the scrollback size and a periodic ping that keeps a session alive.
+The options menu also has line wrapping, the time each line was found, the scrollback size (applied when you press Enter or leave the field) and a periodic ping that keeps a session alive.
 
 ## Security
 
-There is no login. By default, only programs on the same computer can connect, which includes its other users.
+There is no login. By default, only programs on the same computer can connect. That includes other users of the computer, and anyone who gets in through a proxy, SSH tunnel or forwarded port.
 
-To open the page from other computers, use `--host=0.0.0.0`, or the address of one network interface. Then anyone who can reach the port can read the logs, so use a firewall. A proxy with authentication on the same computer is safer and works without `--host`. In a container, `--host=0.0.0.0` is needed.
+To open the page from other computers, use `--host=0.0.0.0` (IPv4), `--host=::` (also IPv6) or the address of one network interface. Then anyone who can reach the port can read the logs, so use a firewall. A proxy with authentication on the same computer is safer and works without `--host`, although other users of that computer can go around it.
+
+A container needs `--host=0.0.0.0`. Publish its port with `-p 127.0.0.1:8888:8888`, because `-p 8888:8888` opens it to the network.
 
 Before version 4.0, the server always listened on all network interfaces.
 

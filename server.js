@@ -4,6 +4,7 @@
 
 const httpServer = require("./lib/http-server");
 const neodoc = require("neodoc");
+const net = require("net");
 const TailTracker = require("./lib/tail-tracker");
 const Watcher = require("./lib/watcher");
 const wsServer = require("./lib/ws-server");
@@ -64,11 +65,19 @@ for (const option of ["--buffer", "--expire"]) {
     }
 }
 
+const port = args["--port"];
+
+if (!Number.isInteger(port) || port < 0 || port > 65535) {
+    console.error("--port must be a whole number from 0 to 65535");
+    process.exit(1);
+}
+
 // The default is not in the usage text because neodoc would read it as 127.
 const host = String(args["--host"] ?? "127.0.0.1").trim();
 
-// Node.js listens on all network interfaces when this is empty.
-if (!host) {
+// Node.js listens on all network interfaces when this is empty or 0, and reads
+// 10.10 as 10.0.0.10. Only accept complete addresses and names.
+if (!host || (/^(0x|[\d.]+$)/i.test(host) && !net.isIP(host))) {
     console.error("--host must be an address, such as 127.0.0.1");
     process.exit(1);
 }
@@ -95,7 +104,10 @@ const server = httpServer.makeServer(dirPath, args["--quiet"]);
 
 // Before the WebSocket server, which throws the same error.
 server.on("error", (err) => {
-    console.error(`Unable to start the server: ${err.message}`);
+    const problem = server.listening
+        ? "Server error"
+        : "Unable to start the server";
+    console.error(`${problem}: ${err.message}`);
     process.exit(1);
 });
 wsServer.attach(server, tailTracker, {
@@ -103,9 +115,9 @@ wsServer.attach(server, tailTracker, {
     allowedOrigins: list("--allow-origin"),
     trustProxy: args["--trust-proxy"]
 });
-server.listen({ host, port: args["--port"] }, () => {
+server.listen({ host, port }, () => {
     if (!args["--quiet"]) {
-        const { address, port } = server.address();
-        console.log(`Opened server on ${address}, port ${port}`);
+        const bound = server.address();
+        console.log(`Opened server on ${bound.address}, port ${bound.port}`);
     }
 });

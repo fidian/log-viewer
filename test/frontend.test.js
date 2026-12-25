@@ -328,6 +328,7 @@ test("applies the scrollback when done typing", async (t) => {
     const stored = () => page.window.localStorage.getItem("bufferLines");
     page.log("1", "2", "3");
     await send("input", "");
+    assert.equal(input.value, "");
     await send("input", "2");
     page.log("4");
     await page.redraw();
@@ -338,12 +339,14 @@ test("applies the scrollback when done typing", async (t) => {
     assert.equal(stored(), "2");
     assert.deepEqual(page.rows(), ["3", "4"]);
 
-    // An empty field goes back to the number in use.
-    await send("input", "");
-    await send("change");
-    assert.equal(input.value, "2");
-    assert.equal(stored(), "2");
-    assert.deepEqual(page.rows(), ["3", "4"]);
+    // Others go back to the number in use.
+    for (const value of ["", "0", "-5"]) {
+        await send("input", value);
+        await send("change");
+        assert.equal(input.value, "2");
+        assert.equal(stored(), "2");
+        assert.deepEqual(page.rows(), ["3", "4"]);
+    }
 });
 
 test("accepts a very large update", async (t) => {

@@ -318,7 +318,7 @@ test("the program works from start to finish", async (t) => {
         "--trust-proxy",
         file
     ]);
-    await until(() => result.output.includes("Tracking file"));
+    await until(() => result.output.includes("Opened server on"));
     assert.match((await get(port, "/")).body, /<title>Log Viewer/);
     const { messages } = await connect(t, port, {
         origin: "https://b.example",
@@ -367,7 +367,14 @@ test("reports a wrong --host or a used port", async (t) => {
     const { port } = await listen(t, root);
 
     for (const [options, message] of [
-        [["--host=", "--port=0"], /--host must be an address/],
+        ...["", "0", "0x0", "127.10", "1.2.3", "1.2.3.400"].map((host) => [
+            [`--host=${host}`, "--port=0"],
+            /--host must be an address/
+        ]),
+        ...["", "abc", "-1", "1.5", "65536"].map((value) => [
+            [`--port=${value}`],
+            /--port must be a whole number/
+        ]),
         [["--host=192.0.2.1", "--port=0"], /Unable to start.*EADDRNOTAVAIL/],
         [[`--port=${port}`], /Unable to start.*EADDRINUSE/]
     ]) {
@@ -375,6 +382,6 @@ test("reports a wrong --host or a used port", async (t) => {
         await until(() => result.code !== null, message);
         assert.equal(result.code, 1);
         assert.match(result.output, message);
-        assert.doesNotMatch(result.output, /at .*server\.js/);
+        assert.doesNotMatch(result.output, /^\s+at /m);
     }
 });
