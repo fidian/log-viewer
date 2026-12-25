@@ -367,7 +367,7 @@ test("reports a wrong --host or a used port", async (t) => {
     const { port } = await listen(t, root);
 
     for (const [options, message] of [
-        ...["", "0", "0x0", "127.10", "1.2.3", "1.2.3.400"].map((host) => [
+        ...["", "0", "0x0", "0.0x0", "\uff10", "127.10", "1.2.3.400"].map((host) => [
             [`--host=${host}`, "--port=0"],
             /--host must be an address/
         ]),

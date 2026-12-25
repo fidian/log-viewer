@@ -5,6 +5,7 @@
 const httpServer = require("./lib/http-server");
 const neodoc = require("neodoc");
 const net = require("net");
+const { domainToASCII } = require("url");
 const TailTracker = require("./lib/tail-tracker");
 const Watcher = require("./lib/watcher");
 const wsServer = require("./lib/ws-server");
@@ -76,8 +77,12 @@ if (!Number.isInteger(port) || port < 0 || port > 65535) {
 const host = String(args["--host"] ?? "127.0.0.1").trim();
 
 // Node.js listens on all network interfaces when this is empty or 0, and reads
-// 10.10 as 10.0.0.10. Only accept complete addresses and names.
-if (!host || (/^(0x|[\d.]+$)/i.test(host) && !net.isIP(host))) {
+// 10.10 as 10.0.0.10. Only accept complete addresses and names. A name never
+// ends in a number.
+if (
+    !net.isIP(host) &&
+    /(^|\.)(\d+|0x[\da-f]*)?\.?$/i.test(domainToASCII(host) || host)
+) {
     console.error("--host must be an address, such as 127.0.0.1");
     process.exit(1);
 }
