@@ -280,7 +280,7 @@ test("matches ranges inside braces", async (t) => {
     });
 });
 
-test("only shows names with a leading dot when asked", async (t) => {
+test("negated patterns hide names with a leading dot unless asked", async (t) => {
     workIn(t, [
         "work/logs/a",
         "work/logs/b.log",

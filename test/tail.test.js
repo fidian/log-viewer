@@ -194,6 +194,12 @@ test("tries again while another program has a lease on the file", async (t) => {
     await until(() => s.lines().length);
     assert.deepEqual(s.lines(), ["two", "three"]);
     assert.equal(failures, 0);
+
+    // Only the first read after the lease looks for the last lines.
+    fs.appendFileSync(s.file, "four\n");
+    s.change();
+    await until(() => s.lines().length > 2);
+    assert.deepEqual(s.lines(), ["two", "three", "four"]);
     assert.deepEqual(s.system(), ["Started tracking file"]);
     assert.deepEqual(output, []);
 });
