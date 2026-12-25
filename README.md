@@ -50,6 +50,8 @@ To open the page from other computers, use `--host=0.0.0.0` (IPv4), `--host=::` 
 
 A container needs `--host=0.0.0.0`. Publish its port with `-p 127.0.0.1:8888:8888`, because `-p 8888:8888` opens it to the network.
 
+Anyone who can create files in a watched folder can show every file that `log-viewer` can read, by using a symbolic link. Pipes and devices are not shown.
+
 Before version 4.0, the server always listened on all network interfaces.
 
 Other websites are not able to read your logs through your browser. Connections are accepted only when both of these are true:

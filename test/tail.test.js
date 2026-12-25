@@ -1,6 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const { execFileSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 const Tail = require("../lib/tail");
@@ -150,8 +151,8 @@ test("reports read errors and recovers when the file is back", async (t) => {
     fs.mkdirSync(s.file);
     s.tail.initialize({ size: 10 });
     await until(() => s.system().length === 2);
-    assert.match(s.system()[1], /^Error reading end of file/);
-    assert.match(output[0], /EISDIR/);
+    assert.match(s.system()[1], /not a regular file/);
+    assert.match(output[0], /Not a regular file: .*test\.log/);
     s.tail.change();
     fs.rmdirSync(s.file);
     fs.writeFileSync(s.file, "back\n");
@@ -161,13 +162,54 @@ test("reports read errors and recovers when the file is back", async (t) => {
 
 test("reports errors while following", async (t) => {
     captureConsole(t);
-    const s = setup(t, "");
-    fs.unlinkSync(s.file);
-    fs.mkdirSync(s.file);
-    s.tail.change({ size: 10 });
+    const s = setup(t, "one\n");
+    t.mock.method(fs.promises, "open", async () => {
+        throw new Error("EIO");
+    });
+    s.change();
     await until(() => s.system().length === 1);
     assert.match(s.system()[0], /^Error reading new content/);
+    s.start();
+    await until(() => s.system().length === 3);
+    assert.match(s.system()[2], /^Error reading end of file/);
 });
+
+test("continues when a refused file is replaced by a regular one", async (t) => {
+    const output = captureConsole(t);
+    const s = setup(t, "one\n");
+    s.start();
+    await until(() => s.lines().length === 1);
+    fs.unlinkSync(s.file);
+    fs.mkdirSync(s.file);
+    s.change();
+    await until(() => s.system().length === 2);
+    fs.rmdirSync(s.file);
+    fs.writeFileSync(s.file, "one\ntwo\n");
+    s.change();
+    await until(() => s.lines().length === 2);
+    assert.deepEqual(s.lines(), ["one", "two"]);
+    assert.equal(output.length, 1);
+});
+
+test(
+    "a pipe that replaces the file just before opening is refused",
+    { skip: process.platform === "win32" },
+    async (t) => {
+        captureConsole(t);
+        const s = setup(t, "one\n");
+        const { open } = fs.promises;
+        t.mock.method(fs.promises, "open", (...args) => {
+            fs.unlinkSync(s.file);
+            execFileSync("mkfifo", [s.file]);
+
+            return open(...args);
+        });
+        s.change();
+        await until(() => s.system().length === 1);
+        assert.match(s.system()[0], /not a regular file/);
+        assert.deepEqual(s.lines(), []);
+    }
+);
 
 test("splits endless lines", async (t) => {
     const s = setup(t, `${"x".repeat(25)}\nend\n`, 100, {

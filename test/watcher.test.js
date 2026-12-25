@@ -1,6 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const { execFileSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 const TailTracker = require("../lib/tail-tracker");
@@ -75,6 +76,11 @@ test("follows the files directly inside a directory", async (t) => {
     await until(() => s.contents().includes("a"));
     await sleep(200);
     assert.ok(!s.contents().includes("b"));
+
+    // Only listed, not entered.
+    const watched = s.watcher.watchers[0].getWatched();
+    assert.ok(watched[dir].includes("sub"));
+    assert.deepEqual(watched[path.join(dir, "sub")], []);
 });
 
 test("overlapping patterns do not repeat lines", async (t) => {
@@ -152,7 +158,8 @@ function workIn(t, files) {
     process.chdir(path.join(dir, "work"));
     t.after(() => process.chdir(previous));
 
-    return dir;
+    // Changes on disk use absolute paths, so that they can't end up elsewhere.
+    return { dir, at: (file) => path.join(dir, "work", file) };
 }
 
 // Checks which files are followed at the start for each pattern.
@@ -187,7 +194,7 @@ function watchedFolders(s) {
 }
 
 test("matches globs and reports paths as they were given", async (t) => {
-    const dir = workIn(t, [
+    const { dir } = workIn(t, [
         "other/a.log",
         "work/a.log",
         "work/b.log",
@@ -240,6 +247,7 @@ test("matches globs and reports paths as they were given", async (t) => {
         "logs/{one,two}/*.log": [...nested, "logs/one/b.log"],
         "logs/{a.log,one/b.log}": ["logs/a.log", "logs/one/b.log"],
         "{logs/{one,x/y},logs}/a.log": ["logs/a.log", "logs/one/a.log"],
+        "{no,logs/{x,one/{y,deep}}}/a.log": ["logs/one/deep/a.log"],
 
         // These have never followed anything.
         "!a.log": [],
@@ -250,8 +258,55 @@ test("matches globs and reports paths as they were given", async (t) => {
     });
 });
 
+test("matches ranges inside braces", async (t) => {
+    workIn(t, [
+        "work/logs/a/x.log",
+        "work/logs/1/b/x.log",
+        "work/logs/2/b/x.log",
+        "work/logs/3/b/x.log"
+    ]);
+
+    await checkFollowed(t, {
+        "logs/{a,{1..2}/b}/*.log": [
+            "logs/a/x.log",
+            "logs/1/b/x.log",
+            "logs/2/b/x.log"
+        ],
+        "logs/{{1..2}/b,a}/*.log": [
+            "logs/a/x.log",
+            "logs/1/b/x.log",
+            "logs/2/b/x.log"
+        ]
+    });
+});
+
+test("only shows names with a leading dot when asked", async (t) => {
+    workIn(t, [
+        "work/logs/a",
+        "work/logs/b.log",
+        "work/logs/.dot.log",
+        "work/logs/.hid/x.log",
+        "work/logs/sub/x.log",
+        "work/logs/two/x.log",
+        "work/logs/two/.dot.log"
+    ]);
+    const shown = ["logs/a", "logs/b.log"];
+    const all = [...shown, "logs/.dot.log"];
+
+    await checkFollowed(t, {
+        "logs/!(a)": ["logs/b.log"],
+        "logs/{!(a),x}": ["logs/b.log"],
+        "logs/!(sub)/*": ["logs/two/x.log"],
+        "logs/!(sub)/.*": ["logs/two/.dot.log"],
+        "logs/.!(a)": ["logs/.dot.log"],
+        "logs/b!(x)": ["logs/b.log"],
+        "logs/+(*)": all,
+        "logs/@(*)": all
+    });
+});
+
 test("matches files and directories without wildcards", async (t) => {
-    const dir = workIn(t, [
+    const { dir } = workIn(t, [
         "work/a.log",
         "work/logs/a.log",
         "work/logs/.hidden",
@@ -334,33 +389,33 @@ test("only watches folders that can have matching files", async (t) => {
 
 for (const poll of [false, true]) {
     test(`follows rotated files, polling: ${poll}`, async (t) => {
-        workIn(t, ["work/logs/a.log"]);
+        const { at } = workIn(t, ["work/logs/a.log"]);
         const s = setup(t, ["logs/*.log"], { poll });
         const has = (text) => until(() => s.contents().includes(text), text);
         await has("x");
-        fs.renameSync("logs/a.log", "logs/a.log.1");
+        fs.renameSync(at("logs/a.log"), at("logs/a.log.1"));
         await has("File removed");
         await sleep(200);
-        fs.writeFileSync("logs/a.log", "second\n");
+        fs.writeFileSync(at("logs/a.log"), "second\n");
         await has("second");
-        fs.appendFileSync("logs/a.log", "third\n");
+        fs.appendFileSync(at("logs/a.log"), "third\n");
         await has("third");
         assert.deepEqual(Object.keys(s.tracker.tails), ["logs/a.log"]);
     });
 
     test(`follows new and returning folders, polling: ${poll}`, async (t) => {
-        workIn(t, ["work/logs/one/a.log"]);
+        const { at } = workIn(t, ["work/logs/one/a.log"]);
         const s = setup(t, ["logs/*/*.log"], { poll });
         const has = (text) => until(() => s.contents().includes(text), text);
         await has("x");
-        fs.mkdirSync("logs/two");
-        fs.writeFileSync("logs/two/b.log", "two\n");
+        fs.mkdirSync(at("logs/two"));
+        fs.writeFileSync(at("logs/two/b.log"), "two\n");
         await has("two");
-        fs.rmSync("logs/one", { recursive: true });
+        fs.rmSync(at("logs/one"), { recursive: true });
         await has("File removed");
         await sleep(200);
-        fs.mkdirSync("logs/one");
-        fs.writeFileSync("logs/one/a.log", "back\n");
+        fs.mkdirSync(at("logs/one"));
+        fs.writeFileSync(at("logs/one/a.log"), "back\n");
         await has("back");
         assert.deepEqual(Object.keys(s.tracker.tails).sort(), [
             "logs/one/a.log",
@@ -370,15 +425,15 @@ for (const poll of [false, true]) {
 }
 
 test("polling notices when the folder of a glob is back", async (t) => {
-    const dir = workIn(t, ["work/logs/a.log"]);
+    const { at, dir } = workIn(t, ["work/logs/a.log"]);
     const s = setup(t, [`${dir}/work/logs/*.log`], { poll: true });
     const has = (text) => until(() => s.contents().includes(text), text);
     await has("x");
-    fs.rmSync("logs", { recursive: true });
+    fs.rmSync(at("logs"), { recursive: true });
     await has("File removed");
     await sleep(300);
-    fs.mkdirSync("logs");
-    fs.writeFileSync("logs/a.log", "back\n");
+    fs.mkdirSync(at("logs"));
+    fs.writeFileSync(at("logs/a.log"), "back\n");
     await has("back");
 });
 
@@ -400,21 +455,25 @@ test("follows files ending with ~ only when polling", async (t) => {
 
 // Chokidar 3 did not notice.
 test("follows a glob whose folder is created later", async (t) => {
-    const dir = workIn(t, []);
+    const { at, dir } = workIn(t, []);
     const patterns = ["logs/*.log", "./logs/*.log", `${dir}/work/logs/*.log`];
     const all = patterns.map((pattern) => setup(t, [pattern]));
     await sleep(200);
-    fs.mkdirSync("logs");
-    fs.writeFileSync("logs/a.log", "hi\n");
+    fs.mkdirSync(at("logs"));
+    fs.writeFileSync(at("logs/a.log"), "hi\n");
     await until(() => all.every((s) => s.contents().includes("hi")));
 });
 
 test("follows symbolic links", async (t) => {
-    workIn(t, ["real/a.log", "real/sub/a.log", "work/logs/b.log"]);
-    fs.symlinkSync("../real", "link");
-    fs.symlinkSync("../../real/a.log", "logs/link.log");
-    fs.symlinkSync("missing", "logs/dangling.log");
-    fs.symlinkSync("../../real", "logs/dir");
+    const { at } = workIn(t, [
+        "real/a.log",
+        "real/sub/a.log",
+        "work/logs/b.log"
+    ]);
+    fs.symlinkSync("../real", at("link"));
+    fs.symlinkSync("../../real/a.log", at("logs/link.log"));
+    fs.symlinkSync("missing", at("logs/dangling.log"));
+    fs.symlinkSync("../../real", at("logs/dir"));
 
     await checkFollowed(t, {
         "link/*.log": ["link/a.log"],
@@ -425,6 +484,34 @@ test("follows symbolic links", async (t) => {
 
     const s = setup(t, ["logs/link.log", "link/*.log"]);
     await until(() => s.contents().filter((c) => c === "x").length === 2);
-    fs.appendFileSync("../real/a.log", "more\n");
+    fs.appendFileSync(at("../real/a.log"), "more\n");
     await until(() => s.contents().filter((c) => c === "more").length === 2);
 });
+
+test(
+    "pipes and devices are refused with one message",
+    { skip: process.platform === "win32" },
+    async (t) => {
+        const output = captureConsole(t);
+        const { at } = workIn(t, ["work/logs/a.log"]);
+
+        // Four blocked reads would stop every other file operation.
+        for (const name of ["1", "2", "3", "4", "5"]) {
+            execFileSync("mkfifo", [at(`logs/${name}.log`)]);
+        }
+
+        fs.symlinkSync("/dev/zero", at("logs/zero.log"));
+        const s = setup(t, ["logs/*.log"]);
+        const refused = "Not shown because it is not a regular file";
+        const count = (text) => s.contents().filter((c) => c === text).length;
+        await until(() => count("x") === 1 && count(refused) === 6);
+        fs.appendFileSync(at("logs/a.log"), "more\n");
+        await until(() => count("more") === 1);
+
+        // Each change is followed by a second check after one second.
+        s.tracker.change("logs/1.log");
+        await sleep(1300);
+        assert.equal(count(refused), 6);
+        assert.equal(output.length, 6);
+    }
+);
