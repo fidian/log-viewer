@@ -347,6 +347,11 @@ test("applies the scrollback when done typing", async (t) => {
         assert.equal(stored(), "2");
         assert.deepEqual(page.rows(), ["3", "4"]);
     }
+
+    await send("input", "1");
+    await send("change");
+    assert.equal(stored(), "1");
+    assert.deepEqual(page.rows(), ["4"]);
 });
 
 test("accepts a very large update", async (t) => {
