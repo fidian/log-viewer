@@ -369,11 +369,20 @@ test("reconnects and ignores bad messages", async (t) => {
     assert.equal(page.sockets[0].url, "ws://localhost:8888/");
     page.sockets[0].onmessage({ data: "{" });
     page.sockets[0].onerror(new Error("test"));
-    await page.redraw();
+
+    // Wait for the redraw instead of guessing how long it takes. A redraw is
+    // scheduled on a timer, so a fixed delay races it under load.
+    await until(
+        () => page.document.querySelector(".animatedConnectingBar"),
+        "the connecting bar to appear"
+    );
     assert.ok(page.document.querySelector(".animatedConnectingBar"));
     await until(() => page.sockets.length === 2);
     page.sockets[1].onopen();
-    await page.redraw();
+    await until(
+        () => page.document.querySelector(".animatedConnectingBar") === null,
+        "the connecting bar to clear"
+    );
     assert.equal(page.document.querySelector(".animatedConnectingBar"), null);
 });
 
